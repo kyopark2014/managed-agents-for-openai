@@ -685,3 +685,9 @@ export BMA_STATE_FILE="$PWD/scripts/bma/.mcp-session.env"
 | Troubleshooting | [troubleshooting](https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-managed-agents-openai-troubleshooting.html) |
 | Cleanup | [cleanup](https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-managed-agents-openai-cleanup.html) |
 | 제품 페이지 | [Managed Agents for OpenAI](https://aws.amazon.com/bedrock/managed-agents-openai/) |
+
+## 실형 결과
+
+아래와 같이 Skills를 이용헤 데이터를 조회하고 결과를 markdown으로 보여줍니다. 
+
+<img width="1337" height="970" alt="image" src="https://github.com/user-attachments/assets/9639d0d0-9494-4fa7-a998-da8bda84938f" />
