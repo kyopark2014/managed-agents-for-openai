@@ -49,8 +49,17 @@ class MessageCreate(BaseModel):
 
 def _resolve_tool_defaults(user_id: str, skills, mcp_servers):
     d_skills, d_mcp = utils.get_user_tool_defaults(user_id)
-    return skills if skills is not None else d_skills, (
-        mcp_servers if mcp_servers is not None else d_mcp
+    available_skills = utils.load_capability_list("skills.list")
+    available_mcp = utils.load_capability_list("mcp.list")
+    resolved_skills = skills if skills is not None else d_skills
+    resolved_mcp = mcp_servers if mcp_servers is not None else d_mcp
+    return (
+        utils.filter_to_available(resolved_skills, available_skills)
+        if available_skills
+        else resolved_skills,
+        utils.filter_to_available(resolved_mcp, available_mcp)
+        if available_mcp
+        else resolved_mcp,
     )
 
 
@@ -94,12 +103,26 @@ def patch_task(task_id: str, body: TaskPatch, request: Request):
     fields = body.model_dump(exclude_none=True)
     if "llm_gateway_enabled" in fields:
         fields["llm_gateway_enabled"] = False
+    if "skills" in fields:
+        available_skills = utils.load_capability_list("skills.list")
+        if available_skills:
+            fields["skills"] = utils.filter_to_available(
+                fields["skills"], available_skills
+            )
+    if "mcp_servers" in fields:
+        available_mcp = utils.load_capability_list("mcp.list")
+        if available_mcp:
+            fields["mcp_servers"] = utils.filter_to_available(
+                fields["mcp_servers"], available_mcp
+            )
     task = task_store.update_task(task_id, user_id, **fields)
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
     if body.skills is not None or body.mcp_servers is not None:
         utils.save_user_tool_defaults(
-            user_id, skills=body.skills, mcp_servers=body.mcp_servers
+            user_id,
+            skills=fields.get("skills", body.skills),
+            mcp_servers=fields.get("mcp_servers", body.mcp_servers),
         )
     if body.model_name or body.guardrail_enabled is not None or body.memory_enabled is not None:
         utils.save_user_task_feature_flags(

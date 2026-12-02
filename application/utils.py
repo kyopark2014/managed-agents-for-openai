@@ -45,6 +45,35 @@ def _normalize_string_list(value: object) -> list[str]:
     return [v for v in value if isinstance(v, str) and v.strip()]
 
 
+def load_capability_list(filename: str) -> list[str]:
+    """Read non-comment lines from application/{skills,mcp}.list."""
+    path = os.path.join(workingDir, filename)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [
+                line.strip()
+                for line in f
+                if line.strip() and not line.strip().startswith("#")
+            ]
+    except FileNotFoundError:
+        return []
+
+
+def filter_to_available(names: list[str] | None, available: list[str]) -> list[str]:
+    """Keep order of `names` but drop entries not present in `available`."""
+    allowed = {n for n in available if isinstance(n, str) and n.strip()}
+    out: list[str] = []
+    seen: set[str] = set()
+    for name in names or []:
+        if not isinstance(name, str):
+            continue
+        value = name.strip()
+        if value and value in allowed and value not in seen:
+            out.append(value)
+            seen.add(value)
+    return out
+
+
 def load_user_settings(user_id: str | None) -> dict[str, object]:
     path = get_user_settings_path(user_id)
     try:
@@ -110,9 +139,13 @@ def get_user_tool_defaults(user_id: str | None) -> tuple[list[str], list[str]]:
     settings = load_user_settings(user_id)
     skills = settings.get("skills")
     mcp_servers = settings.get("mcp_servers")
+    available_skills = load_capability_list("skills.list")
+    available_mcp = load_capability_list("mcp.list")
+    raw_skills = list(skills) if isinstance(skills, list) else fav_skills
+    raw_mcp = list(mcp_servers) if isinstance(mcp_servers, list) else fav_mcp
     return (
-        list(skills) if isinstance(skills, list) else fav_skills,
-        list(mcp_servers) if isinstance(mcp_servers, list) else fav_mcp,
+        filter_to_available(raw_skills, available_skills) if available_skills else raw_skills,
+        filter_to_available(raw_mcp, available_mcp) if available_mcp else raw_mcp,
     )
 
 

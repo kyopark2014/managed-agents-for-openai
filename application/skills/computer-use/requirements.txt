@@ -1,3 +1,0 @@
-# Optional extras for computer-use skill (auto-installed by the CLI if missing)
-pyautogui>=0.9.54
-pyperclip>=1.8.2

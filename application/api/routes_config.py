@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
@@ -15,23 +14,8 @@ from application.bma_agent import MODEL_MAP, DEFAULT_MODEL_NAME
 logger = logging.getLogger("routes_config")
 router = APIRouter(prefix="/api/config", tags=["config"])
 
-_APPLICATION_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
 MODELS = list(MODEL_MAP.keys())
 DEFAULT_MODEL = DEFAULT_MODEL_NAME
-
-
-def load_capability_list(filename: str) -> list[str]:
-    path = os.path.join(_APPLICATION_DIR, filename)
-    try:
-        with open(path, encoding="utf-8") as f:
-            return [
-                line.strip()
-                for line in f
-                if line.strip() and not line.strip().startswith("#")
-            ]
-    except FileNotFoundError:
-        return []
 
 
 class DefaultsPatch(BaseModel):
@@ -47,8 +31,8 @@ class DefaultsPatch(BaseModel):
 def get_config(request: Request):
     cfg = utils.load_config()
     user_id = get_optional_user_id(request)
-    skills = load_capability_list("skills.list")
-    mcp_servers = load_capability_list("mcp.list")
+    skills = utils.load_capability_list("skills.list")
+    mcp_servers = utils.load_capability_list("mcp.list")
     default_skills, default_mcp = utils.get_user_tool_defaults(user_id)
     flags = utils.get_user_task_feature_flags(user_id)
     preferred = utils.get_user_preferred_model(user_id) or cfg.get(
@@ -85,10 +69,24 @@ def get_config(request: Request):
 def patch_config(body: DefaultsPatch, request: Request):
     user_id = get_optional_user_id(request)
     if body.default_skills is not None or body.default_mcp_servers is not None:
+        skills = (
+            utils.filter_to_available(
+                body.default_skills, utils.load_capability_list("skills.list")
+            )
+            if body.default_skills is not None
+            else None
+        )
+        mcp_servers = (
+            utils.filter_to_available(
+                body.default_mcp_servers, utils.load_capability_list("mcp.list")
+            )
+            if body.default_mcp_servers is not None
+            else None
+        )
         utils.save_user_tool_defaults(
             user_id,
-            skills=body.default_skills,
-            mcp_servers=body.default_mcp_servers,
+            skills=skills,
+            mcp_servers=mcp_servers,
         )
     utils.save_user_task_feature_flags(
         user_id,

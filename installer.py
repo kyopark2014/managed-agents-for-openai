@@ -374,7 +374,31 @@ def create_or_update_service_role() -> str:
     return role_arn
 
 
+def _skill_has_local_scripts(skill_dir: str) -> bool:
+    """BMA preview does not run skill-bundled scripts; skip those packages."""
+    if os.path.isdir(os.path.join(skill_dir, "scripts")):
+        return True
+    # Bundled CLI packages (e.g. ppt-translator) are also script skills.
+    for entry in os.listdir(skill_dir):
+        path = os.path.join(skill_dir, entry)
+        if entry.endswith(".py") and os.path.isfile(path):
+            return True
+        if os.path.isdir(path) and entry not in {
+            ".git",
+            "__pycache__",
+            "references",
+            "assets",
+            "templates",
+        }:
+            for root, _dirs, files in os.walk(path):
+                if any(f.endswith(".py") or f.endswith(".sh") for f in files):
+                    return True
+                break
+    return False
+
+
 def sync_skills_from_agent_skills() -> None:
+    """Copy knowledge-only skills from agent-skills (no local scripts/CLI)."""
     src_root = os.path.abspath(
         os.path.join(WORKING_DIR, "..", "agent-skills", "application")
     )
@@ -386,25 +410,35 @@ def sync_skills_from_agent_skills() -> None:
 
     os.makedirs(dst_skills, exist_ok=True)
     copied = 0
+    skipped = 0
+    kept_names: list[str] = []
     for name in sorted(os.listdir(src_skills)):
         src = os.path.join(src_skills, name)
         dst = os.path.join(dst_skills, name)
         if not os.path.isdir(src):
-            if os.path.isfile(src):
-                shutil.copy2(src, dst)
-                copied += 1
+            # Do not sync orphan helpers (e.g. lib_korean_dxf.py).
+            continue
+        if not os.path.isfile(os.path.join(src, "SKILL.md")):
+            continue
+        if _skill_has_local_scripts(src):
+            skipped += 1
+            if os.path.isdir(dst):
+                shutil.rmtree(dst)
             continue
         if os.path.isdir(dst):
             shutil.rmtree(dst)
         shutil.copytree(src, dst)
+        kept_names.append(name)
         copied += 1
 
-    src_list = os.path.join(src_root, "skills.list")
     dst_list = os.path.join(WORKING_DIR, "application", "skills.list")
-    if os.path.isfile(src_list):
-        shutil.copy2(src_list, dst_list)
-        logger.info("✓ Synced skills.list from agent-skills")
-    logger.info("✓ Synced %s skill package(s) from agent-skills", copied)
+    with open(dst_list, "w", encoding="utf-8") as f:
+        f.write("\n".join(kept_names) + ("\n" if kept_names else ""))
+    logger.info(
+        "✓ Synced %s knowledge-only skill(s) from agent-skills (skipped %s script skills)",
+        copied,
+        skipped,
+    )
 
 
 def prepare_workspace() -> str:
