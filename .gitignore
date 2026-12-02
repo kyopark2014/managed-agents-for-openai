@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.session_storage/
+application/data/
+application/workspace/
+node_modules/
+application/web/dist/
+*.log
+.DS_Store
+.env
+.venv/
+venv/
+bin/codex
+scripts/bma/.bma-session.env
+scripts/bma/*.env

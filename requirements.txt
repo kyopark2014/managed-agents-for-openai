@@ -1,0 +1,13 @@
+# Web UI
+fastapi>=0.134.0
+python-multipart
+uvicorn[standard]
+
+# AWS + Bedrock Managed Agents for OpenAI (SigV4 REST)
+boto3>=1.34.0
+botocore>=1.34.0
+requests>=2.31.0
+
+# Shared utilities used by task_store / auth
+httpx
+aiosqlite
