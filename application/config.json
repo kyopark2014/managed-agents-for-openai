@@ -1,19 +1,19 @@
 {
-  "projectName": "managed-agents-fo-openai",
+  "projectName": "managed-agents-for-openai",
   "region": "us-east-1",
   "local_auth_bypass": true,
   "default_model": "GPT 6.1 Sol",
   "default_bma_model_id": "openai.gpt-6.1-sol",
   "bma_endpoint": "https://bedrock-mantle.us-east-1.api.aws",
   "bma_environment_type": "self_hosted",
-  "bma_workspace_directory": "/Users/ksdyb/Documents/src/managed-agents-fo-openai/application/workspace",
+  "bma_workspace_directory": "/Users/ksdyb/Documents/src/managed-agents-for-openai/application/workspace",
   "bma_capability_directories": [
-    "/Users/ksdyb/Documents/src/managed-agents-fo-openai/application/workspace/skills"
+    "/Users/ksdyb/Documents/src/managed-agents-for-openai/application/workspace/skills"
   ],
   "bma_role_arn": "arn:aws:iam::262976740991:role/BedrockManagedAgentsPreviewInferenceServiceRole",
   "bma_api_role_arn": "arn:aws:iam::262976740991:role/BedrockManagedAgentsPreviewInferenceServiceRole",
   "bma_system": "You are a helpful autonomous coding assistant running on Amazon Bedrock Managed Agents for OpenAI.",
   "bma_codex_path": "/Users/ksdyb/.local/bin/codex",
   "accountId": "262976740991",
-  "installed_at": "2026-12-01T23:25:38.526319Z"
+  "installed_at": "2026-12-02T00:11:30.843651Z"
 }

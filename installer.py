@@ -6,16 +6,23 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import shutil
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 import boto3
 from botocore.exceptions import ClientError
 
-project_name = "managed-agents-fo-openai"
+project_name = "managed-agents-for-openai"
 region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"
+# ob-note vault secrets live in us-west-2; BMA preview sessions often run in us-east-1.
+OB_NOTE_SECRET_REGION = (
+    os.environ.get("OB_NOTE_SECRET_REGION") or "us-west-2"
+).strip()
+VAULT_AGENT_TOKEN_SECRET_NAME = f"{project_name}/vault-agent-token"
+OB_NOTE_VAULT_AGENT_TOKEN_SECRET = "ob-note/vault-agent-token"
 DEFAULT_MODEL_ID = os.environ.get("BMA_MODEL_ID", "openai.gpt-6.1-sol")
 DEFAULT_MODEL_NAME = os.environ.get("BMA_MODEL_NAME", "GPT 6.1 Sol")
 ROLE_NAME = "BedrockManagedAgentsPreviewInferenceServiceRole"
@@ -28,6 +35,10 @@ WORKSPACE_DIR = os.path.join(WORKING_DIR, "application", "workspace")
 sts_client = boto3.client("sts", region_name=region)
 account_id = str(sts_client.get_caller_identity()["Account"])
 iam_client = boto3.client("iam", region_name=region)
+secretsmanager_client = boto3.client("secretsmanager", region_name=region)
+ob_note_secrets_client = boto3.client(
+    "secretsmanager", region_name=OB_NOTE_SECRET_REGION
+)
 
 
 def setup_logging() -> logging.Logger:
@@ -172,8 +183,147 @@ def inline_policy(role_arn: str) -> dict[str, Any]:
                 ],
                 "Resource": f"arn:aws:logs:{region}:{account_id}:*",
             },
+            {
+                # my-vaults / lib_vault.py → Secrets Manager HMAC token
+                "Sid": "VaultAgentTokenSecret",
+                "Effect": "Allow",
+                "Action": ["secretsmanager:GetSecretValue"],
+                "Resource": [
+                    f"arn:aws:secretsmanager:{region}:{account_id}:secret:{project_name}/vault-agent-token*",
+                    f"arn:aws:secretsmanager:{region}:{account_id}:secret:ob-note/vault-agent-token*",
+                    f"arn:aws:secretsmanager:{region}:{account_id}:secret:ob-docs/vault-agent-token*",
+                    (
+                        f"arn:aws:secretsmanager:{OB_NOTE_SECRET_REGION}:{account_id}:"
+                        f"secret:{project_name}/vault-agent-token*"
+                    ),
+                    (
+                        f"arn:aws:secretsmanager:{OB_NOTE_SECRET_REGION}:{account_id}:"
+                        f"secret:ob-note/vault-agent-token*"
+                    ),
+                    (
+                        f"arn:aws:secretsmanager:{OB_NOTE_SECRET_REGION}:{account_id}:"
+                        f"secret:ob-docs/vault-agent-token*"
+                    ),
+                ],
+            },
         ],
     }
+
+
+def _read_secret_string(client, secret_id: str) -> str:
+    try:
+        resp = client.get_secret_value(SecretId=secret_id)
+    except ClientError as exc:
+        code = exc.response.get("Error", {}).get("Code", "")
+        if code == "ResourceNotFoundException":
+            return ""
+        raise
+    return (resp.get("SecretString") or "").strip()
+
+
+def ensure_vault_agent_token(*, sync_from_ob_note: bool = True) -> Optional[str]:
+    """Ensure ``{project}/vault-agent-token`` matches ob-note for my-vaults.
+
+    Reads the canonical token from us-west-2 ``ob-note/vault-agent-token`` and
+    mirrors it into the BMA region so exec-server (AWS_REGION=us-east-1) can
+    resolve GetSecretValue without cross-region lookups.
+    """
+    secret_name = VAULT_AGENT_TOKEN_SECRET_NAME
+    source_value = ""
+    if sync_from_ob_note:
+        for source_id in (
+            OB_NOTE_VAULT_AGENT_TOKEN_SECRET,
+            "ob-docs/vault-agent-token",
+            # typo-era project name (pre rename)
+            "managed-agents-fo-openai/vault-agent-token",
+        ):
+            source_value = _read_secret_string(ob_note_secrets_client, source_id)
+            if source_value:
+                logger.info(
+                    "✓ Loaded vault-agent-token source: %s (%s)",
+                    source_id,
+                    OB_NOTE_SECRET_REGION,
+                )
+                break
+            source_value = _read_secret_string(secretsmanager_client, source_id)
+            if source_value:
+                logger.info(
+                    "✓ Loaded vault-agent-token source: %s (%s)",
+                    source_id,
+                    region,
+                )
+                break
+
+    exists = False
+    current = ""
+    try:
+        secretsmanager_client.describe_secret(SecretId=secret_name)
+        exists = True
+        current = _read_secret_string(secretsmanager_client, secret_name)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ResourceNotFoundException":
+            raise
+
+    if exists:
+        if source_value and source_value != current:
+            secretsmanager_client.put_secret_value(
+                SecretId=secret_name,
+                SecretString=source_value,
+            )
+            logger.info(
+                "✓ Synced vault-agent-token from ob-note → %s (%s)",
+                secret_name,
+                region,
+            )
+        elif current:
+            logger.info("✓ Reusing vault-agent-token: %s (%s)", secret_name, region)
+        elif source_value:
+            secretsmanager_client.put_secret_value(
+                SecretId=secret_name,
+                SecretString=source_value,
+            )
+            logger.info("✓ Wrote vault-agent-token: %s (%s)", secret_name, region)
+        else:
+            logger.warning(
+                "vault-agent-token empty and no ob-note source — "
+                "my-vaults auth will fail until %s exists in %s",
+                OB_NOTE_VAULT_AGENT_TOKEN_SECRET,
+                OB_NOTE_SECRET_REGION,
+            )
+            return None
+        return secretsmanager_client.describe_secret(SecretId=secret_name)["ARN"]
+
+    value = source_value or secrets.token_urlsafe(32)
+    if not source_value:
+        logger.warning(
+            "Creating %s with a new random value "
+            "(ob-note source missing — sync later for my-vaults)",
+            secret_name,
+        )
+    try:
+        resp = secretsmanager_client.create_secret(
+            Name=secret_name,
+            Description=(
+                "HMAC token for my-vaults → ob-note "
+                f"(mirror of {OB_NOTE_VAULT_AGENT_TOKEN_SECRET})"
+            ),
+            SecretString=value,
+            Tags=[
+                {"Key": "Name", "Value": secret_name},
+                {"Key": "Project", "Value": project_name},
+            ],
+        )
+        logger.info("✓ Created vault-agent-token secret: %s (%s)", secret_name, region)
+        return resp["ARN"]
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ResourceExistsException":
+            if source_value:
+                secretsmanager_client.put_secret_value(
+                    SecretId=secret_name,
+                    SecretString=source_value,
+                )
+            return secretsmanager_client.describe_secret(SecretId=secret_name)["ARN"]
+        raise
 
 
 def create_or_update_service_role() -> str:
@@ -188,7 +338,7 @@ def create_or_update_service_role() -> str:
             Description=f"Bedrock Managed Agents for OpenAI role for {project_name}",
             Tags=[
                 {"Key": "Project", "Value": project_name},
-                {"Key": "ManagedBy", "Value": "managed-agents-fo-openai/installer.py"},
+                {"Key": "ManagedBy", "Value": "managed-agents-for-openai/installer.py"},
             ],
         )
         role_arn = response["Role"]["Arn"]
@@ -211,6 +361,16 @@ def create_or_update_service_role() -> str:
         PolicyDocument=json.dumps(inline_policy(role_arn)),
     )
     logger.info("✓ Attached inline policy: %s", policy_name)
+    # Drop typo-era policy name if present.
+    for legacy in ("managed-agents-fo-openai-bma-policy",):
+        if legacy == policy_name:
+            continue
+        try:
+            iam_client.delete_role_policy(RoleName=name, PolicyName=legacy)
+            logger.info("✓ Removed legacy inline policy: %s", legacy)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "NoSuchEntity":
+                logger.warning("Could not delete legacy policy %s: %s", legacy, exc)
     return role_arn
 
 
@@ -332,6 +492,8 @@ def main() -> None:
     role_arn = create_or_update_service_role()
     logger.info("Waiting for IAM role to become assumable…")
     time.sleep(5)
+    logger.info("Ensuring vault-agent-token for my-vaults / ob-note…")
+    vault_secret_arn = ensure_vault_agent_token()
     workspace = prepare_workspace()
     write_application_config(role_arn, workspace)
 
@@ -341,6 +503,10 @@ def main() -> None:
     logger.info("  workspace = %s", workspace)
     logger.info("  endpoint  = https://bedrock-mantle.%s.api.aws", region)
     logger.info("  model     = %s", DEFAULT_MODEL_ID)
+    if vault_secret_arn:
+        logger.info("  vault_token = %s", vault_secret_arn)
+    else:
+        logger.info("  vault_token = (missing — my-vaults auth will fail)")
     logger.info("")
     logger.info("Next:")
     logger.info("  pip install -r requirements.txt")

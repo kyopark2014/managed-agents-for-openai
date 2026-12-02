@@ -12,7 +12,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
-project_name = "managed-agents-fo-openai"
+project_name = "managed-agents-for-openai"
 region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"
 ROLE_NAME_PREFIX = "BedrockManagedAgentsPreview"
 

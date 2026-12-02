@@ -55,6 +55,7 @@ class QueueNotificationSink:
         tool_use_id: str,
         message: str,
         *,
+        tool: str | None = None,
         mcp_server: str | None = None,
         skill_name: str | None = None,
         mcp_app: dict[str, Any] | None = None,
@@ -67,6 +68,11 @@ class QueueNotificationSink:
             "data": message,
             "toolUseId": tool_use_id,
         }
+        resolved_tool = tool or self._tool_names.get(
+            tool_use_id.removesuffix(":result"), ""
+        )
+        if resolved_tool:
+            payload["tool"] = resolved_tool
         if mcp_server:
             payload["mcpServer"] = mcp_server
         if skill_name:

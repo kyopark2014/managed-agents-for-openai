@@ -81,14 +81,24 @@ def _map_sink_event(event: dict[str, Any]) -> dict[str, Any] | None:
                 "tool": tool_name,
                 "input": _parse_tool_input(tool_match.group(2)),
                 "toolUseId": event.get("toolUseId", tool_name),
+                "mcpServer": event.get("mcpServer"),
+                "skillName": event.get("skillName"),
             }
         result_match = _TOOL_RESULT_RE.match(str(data))
         if result_match:
+            tool_use_id = str(event.get("toolUseId") or "")
+            base_id = (
+                tool_use_id[: -len(":result")]
+                if tool_use_id.endswith(":result")
+                else tool_use_id
+            )
             return {
                 "type": "tool_result",
-                "toolUseId": event.get("toolUseId", ""),
+                "toolUseId": tool_use_id or base_id,
                 "data": result_match.group(1),
-                "tool": "tool",
+                "tool": event.get("tool") or "tool",
+                "mcpServer": event.get("mcpServer"),
+                "skillName": event.get("skillName"),
             }
         return {"type": "info", "data": data}
     return event

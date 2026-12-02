@@ -55,7 +55,7 @@ def get_config(request: Request):
         "default_model", DEFAULT_MODEL
     )
     return {
-        "projectName": cfg.get("projectName", "managed-agents-fo-openai"),
+        "projectName": cfg.get("projectName", "managed-agents-for-openai"),
         "google_client_id": cfg.get("google_client_id", ""),
         "local_auth_bypass": local_auth_bypass_enabled(request),
         "is_admin": True,

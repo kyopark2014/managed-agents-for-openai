@@ -46,7 +46,7 @@ Self-hosted workspace + codex exec-server
 ### 1. 의존성
 
 ```bash
-cd managed-agents-fo-openai
+cd managed-agents-for-openai
 pip install -r requirements.txt
 ```
 

@@ -129,7 +129,7 @@ def assume_role_credentials(
         try:
             out = sts.assume_role(
                 RoleArn=role_arn,
-                RoleSessionName="managed-agents-fo-openai",
+                RoleSessionName="managed-agents-for-openai",
                 DurationSeconds=3600,
             )
             creds = out["Credentials"]
@@ -692,6 +692,141 @@ def _items_not_in(
     return out
 
 
+def _item_type(item: dict[str, Any]) -> str:
+    return (item.get("type") or item.get("item_type") or "").lower()
+
+
+def _jsonish(value: Any) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    except Exception:
+        return str(value)
+
+
+def _emit_tool_items(
+    items: list[dict[str, Any]],
+    *,
+    notification_queue,
+    emitted: dict[str, str],
+) -> None:
+    """Surface command_execution / mcp_call / function_call items as UI tool cards.
+
+    The main turn path polls durable items (SSE is not kept open), so tool
+    activity must be derived here — otherwise the UI only shows session/info.
+    """
+    if notification_queue is None:
+        return
+
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        itype = _item_type(item)
+        item_id = str(item.get("id") or f"item-{idx}")
+        status = str(item.get("status") or "").lower()
+
+        if itype in {"command_execution", "command_exec", "local_shell_call"}:
+            command = item.get("command") or item.get("cmd") or ""
+            cwd = item.get("cwd") or item.get("working_directory") or ""
+            tool_name = "command_execution"
+            tool_input = {"command": command, "cwd": cwd}
+            fingerprint = f"call:{_jsonish(tool_input)}"
+            if emitted.get(item_id) != fingerprint:
+                notification_queue.register_tool(item_id, tool_name)
+                notification_queue.tool_update(
+                    item_id,
+                    f"Tool: {tool_name}, Input: {_jsonish(tool_input)}",
+                )
+                emitted[item_id] = fingerprint
+
+            output = (
+                item.get("aggregated_output")
+                or item.get("output")
+                or item.get("stdout")
+                or ""
+            )
+            exit_code = item.get("exit_code")
+            done = status in {"completed", "failed", "declined"} or exit_code is not None
+            if done and output is not None:
+                result_key = f"{item_id}:result"
+                result_payload = {
+                    "exit_code": exit_code,
+                    "status": status or None,
+                    "duration_ms": item.get("duration_ms"),
+                    "output": output,
+                }
+                result_fp = f"result:{_jsonish(result_payload)}"
+                if emitted.get(result_key) != result_fp:
+                    notification_queue.tool_update(
+                        result_key,
+                        f"Tool Result: {_jsonish(result_payload)}",
+                    )
+                    emitted[result_key] = result_fp
+            continue
+
+        if itype in {
+            "mcp_call",
+            "mcp_tool_call",
+            "function_call",
+            "web_search_call",
+            "tool_call",
+        }:
+            name = (
+                item.get("name")
+                or item.get("tool_name")
+                or item.get("tool")
+                or itype
+            )
+            server = (
+                item.get("server_label")
+                or item.get("server")
+                or item.get("mcp_server")
+                or ""
+            )
+            arguments = (
+                item.get("arguments")
+                or item.get("input")
+                or item.get("params")
+                or {}
+            )
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError:
+                    arguments = {"raw": arguments}
+            tool_input = dict(arguments) if isinstance(arguments, dict) else {
+                "arguments": arguments
+            }
+            if server:
+                tool_input = {**tool_input, "mcp_server": server}
+            fingerprint = f"call:{name}:{_jsonish(tool_input)}"
+            if emitted.get(item_id) != fingerprint:
+                notification_queue.register_tool(item_id, str(name))
+                notification_queue.tool_update(
+                    item_id,
+                    f"Tool: {name}, Input: {_jsonish(tool_input)}",
+                    mcp_server=str(server) if server else None,
+                )
+                emitted[item_id] = fingerprint
+
+            result = (
+                item.get("result")
+                or item.get("output")
+                or item.get("content")
+                or ""
+            )
+            done = status in {"completed", "failed", "declined", "success", "error"}
+            if done or result:
+                result_key = f"{item_id}:result"
+                result_fp = f"result:{_jsonish(result)}"
+                if emitted.get(result_key) != result_fp:
+                    notification_queue.tool_update(
+                        result_key,
+                        f"Tool Result: {_jsonish(result) if not isinstance(result, str) else result}",
+                        mcp_server=str(server) if server else None,
+                    )
+                    emitted[result_key] = result_fp
+
+
 def _wait_for_turn(
     client: BmaClient,
     session_id: str,
@@ -706,11 +841,13 @@ def _wait_for_turn(
 
     When ``after_item_id`` / ``known_item_ids`` are set, only assistant text from
     newer items is returned (needed when reusing one session across turns).
+    Command/MCP items from the same window are forwarded as UI tool cards.
     """
     started = time.time()
     last_text = ""
     saw_progress = False
     known = known_item_ids or set()
+    emitted_tools: dict[str, str] = {}
 
     def _new_items() -> list[dict[str, Any]]:
         items = _items_after(client, session_id, after_item_id)
@@ -734,7 +871,13 @@ def _wait_for_turn(
             raise RuntimeError(f"Session failed: {err}")
 
         try:
-            text = _assistant_text_from_items(_new_items(), latest_only=True)
+            items = _new_items()
+            _emit_tool_items(
+                items,
+                notification_queue=notification_queue,
+                emitted=emitted_tools,
+            )
+            text = _assistant_text_from_items(items, latest_only=True)
             if text and text != last_text:
                 last_text = text
                 if notification_queue is not None:
@@ -754,7 +897,13 @@ def _wait_for_turn(
 
     if not last_text:
         try:
-            last_text = _assistant_text_from_items(_new_items(), latest_only=True)
+            items = _new_items()
+            _emit_tool_items(
+                items,
+                notification_queue=notification_queue,
+                emitted=emitted_tools,
+            )
+            last_text = _assistant_text_from_items(items, latest_only=True)
         except Exception:
             pass
     return last_text.strip()
