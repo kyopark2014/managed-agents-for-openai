@@ -374,31 +374,7 @@ def create_or_update_service_role() -> str:
     return role_arn
 
 
-def _skill_has_local_scripts(skill_dir: str) -> bool:
-    """BMA preview does not run skill-bundled scripts; skip those packages."""
-    if os.path.isdir(os.path.join(skill_dir, "scripts")):
-        return True
-    # Bundled CLI packages (e.g. ppt-translator) are also script skills.
-    for entry in os.listdir(skill_dir):
-        path = os.path.join(skill_dir, entry)
-        if entry.endswith(".py") and os.path.isfile(path):
-            return True
-        if os.path.isdir(path) and entry not in {
-            ".git",
-            "__pycache__",
-            "references",
-            "assets",
-            "templates",
-        }:
-            for root, _dirs, files in os.walk(path):
-                if any(f.endswith(".py") or f.endswith(".sh") for f in files):
-                    return True
-                break
-    return False
-
-
 def sync_skills_from_agent_skills() -> None:
-    """Copy knowledge-only skills from agent-skills (no local scripts/CLI)."""
     src_root = os.path.abspath(
         os.path.join(WORKING_DIR, "..", "agent-skills", "application")
     )
@@ -410,35 +386,77 @@ def sync_skills_from_agent_skills() -> None:
 
     os.makedirs(dst_skills, exist_ok=True)
     copied = 0
-    skipped = 0
-    kept_names: list[str] = []
     for name in sorted(os.listdir(src_skills)):
         src = os.path.join(src_skills, name)
         dst = os.path.join(dst_skills, name)
         if not os.path.isdir(src):
-            # Do not sync orphan helpers (e.g. lib_korean_dxf.py).
-            continue
-        if not os.path.isfile(os.path.join(src, "SKILL.md")):
-            continue
-        if _skill_has_local_scripts(src):
-            skipped += 1
-            if os.path.isdir(dst):
-                shutil.rmtree(dst)
+            if os.path.isfile(src):
+                shutil.copy2(src, dst)
+                copied += 1
             continue
         if os.path.isdir(dst):
             shutil.rmtree(dst)
         shutil.copytree(src, dst)
-        kept_names.append(name)
         copied += 1
 
+    src_list = os.path.join(src_root, "skills.list")
     dst_list = os.path.join(WORKING_DIR, "application", "skills.list")
-    with open(dst_list, "w", encoding="utf-8") as f:
-        f.write("\n".join(kept_names) + ("\n" if kept_names else ""))
-    logger.info(
-        "✓ Synced %s knowledge-only skill(s) from agent-skills (skipped %s script skills)",
-        copied,
-        skipped,
+    if os.path.isfile(src_list):
+        shutil.copy2(src_list, dst_list)
+        logger.info("✓ Synced skills.list from agent-skills")
+    logger.info("✓ Synced %s skill package(s) from agent-skills", copied)
+
+
+def sync_mcp_list_from_agent_skills() -> None:
+    """Copy agent-skills mcp.list and ensure ``managed-agent`` is listed."""
+    src = os.path.abspath(
+        os.path.join(
+            WORKING_DIR, "..", "agent-skills", "application", "mcp.list"
+        )
     )
+    dst = os.path.join(WORKING_DIR, "application", "mcp.list")
+    lines: list[str] = []
+    if os.path.isfile(src):
+        with open(src, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        logger.info("✓ Synced mcp.list from agent-skills")
+    active = {
+        line.strip()
+        for line in lines
+        if line.strip() and not line.strip().startswith("#")
+    }
+    if "managed-agent" not in active:
+        lines = ["managed-agent", *lines]
+    with open(dst, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines).rstrip() + "\n")
+
+
+def import_managed_agent_gateway_config() -> dict[str, Any]:
+    """Import managed-agent Gateway ARN/URL from sibling projects into config."""
+    # Import here so installer can run before application package is on PYTHONPATH.
+    import sys
+
+    app_parent = os.path.join(WORKING_DIR)
+    if app_parent not in sys.path:
+        sys.path.insert(0, app_parent)
+    from application import managed_capabilities
+
+    updates = managed_capabilities.import_gateway_settings_from_agent_skills()
+    if not updates:
+        logger.warning(
+            "No managed-agent Gateway settings found in sibling configs"
+        )
+        return {}
+    cfg = load_config()
+    cfg.update(updates)
+    save_config(cfg)
+    arn = (
+        updates.get("agentcore_managed_agent_gateway_arn")
+        or updates.get("agentcore_websearch_gateway_arn")
+        or ""
+    )
+    logger.info("✓ Imported managed-agent Gateway settings (arn=%s)", arn or "(none)")
+    return updates
 
 
 def prepare_workspace() -> str:
@@ -446,6 +464,8 @@ def prepare_workspace() -> str:
     skills = os.path.join(WORKSPACE_DIR, "skills")
     os.makedirs(skills, exist_ok=True)
     sync_skills_from_agent_skills()
+    sync_mcp_list_from_agent_skills()
+    import_managed_agent_gateway_config()
     # Seed capability dir with local skills for BMA discovery
     app_skills = os.path.join(WORKING_DIR, "application", "skills")
     if os.path.isdir(app_skills):

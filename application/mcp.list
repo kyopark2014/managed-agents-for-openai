@@ -1,6 +1,27 @@
-# BMA preview: STDIO MCP servers configured in config.json (`bma_mcp_servers`).
-# Enable a name here once the matching server_label exists in config.
-# websearch
-
-# AgentCore Gateway / other local MCP names can be listed after you wire them
-# into bma_mcp_servers (command must exist inside the execution environment).
+managed-agent
+use-aws
+websearch
+tavily
+knowledge base
+aws documentation
+trade info
+web_fetch
+image generation
+text_extraction
+filesystem
+memory
+graph memory
+slack
+notion
+gog
+browser-use
+outlook
+obsidian
+pubmed
+chembl
+clinicaltrial
+arxiv-manual
+use-vault
+weather
+notion-remote
+excalidraw

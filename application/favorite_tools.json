@@ -1,4 +1,10 @@
 {
-  "MCP": [],
-  "SKILL": []
+  "MCP": [
+    "managed-agent",
+    "websearch",
+    "use-vault"
+  ],
+  "SKILL": [
+    "my-vaults"
+  ]
 }

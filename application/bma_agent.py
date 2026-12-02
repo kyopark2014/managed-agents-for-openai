@@ -365,21 +365,19 @@ def _environment_payload(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build_mcp_tools(mcp_names: list[str] | None) -> list[dict[str, Any]]:
-    """Optional STDIO MCP servers from config `bma_mcp_servers` / env vars."""
-    cfg = utils.load_config()
-    raw = cfg.get("bma_mcp_servers")
-    if isinstance(raw, list) and raw:
-        wanted = {n.strip() for n in (mcp_names or []) if n and str(n).strip()}
-        if not wanted:
-            return list(raw)
-        return [
-            s
-            for s in raw
-            if isinstance(s, dict)
-            and (s.get("server_label") or s.get("name") or "") in wanted
-        ]
+    """Build BMA agent.tools: managed-agent Gateway connector + STDIO servers.
 
-    # Fallback: single server via env-style config keys (docs example).
+    Prefer ``managed_capabilities.resolve_bma_mcp_tools`` (agent-skills list +
+    shared Gateway ARN). Fall back to legacy single-server env-style keys.
+    """
+    from application import managed_capabilities
+
+    managed_capabilities.reset_mcp_inherited_env()
+    tools = managed_capabilities.resolve_bma_mcp_tools(mcp_names)
+    if tools:
+        return tools
+
+    cfg = utils.load_config()
     label = (cfg.get("bma_mcp_label") or "").strip()
     command = (cfg.get("bma_mcp_command") or "").strip()
     if not label or not command:
@@ -388,20 +386,14 @@ def _build_mcp_tools(mcp_names: list[str] | None) -> list[dict[str, Any]]:
         return []
     args = cfg.get("bma_mcp_args") or []
     allowed = cfg.get("bma_mcp_allowed_tools") or []
-    return [
-        {
-            "server_label": label,
-            "transport": {
-                "type": "stdio",
-                "command": command,
-                "args": args if isinstance(args, list) else [],
-                "cwd": cfg.get("bma_mcp_cwd") or cfg.get("bma_workspace_directory") or "",
-                "env": {},
-                "env_vars": [],
-            },
-            "allowed_tools": allowed if isinstance(allowed, list) else [],
-        }
-    ]
+    tool = managed_capabilities._stdio_tool(
+        label,
+        command=command,
+        args=args if isinstance(args, list) else [],
+        cwd=cfg.get("bma_mcp_cwd") or cfg.get("bma_workspace_directory") or "",
+        allowed_tools=allowed if isinstance(allowed, list) else None,
+    )
+    return [tool]
 
 
 def build_session_body(
@@ -519,6 +511,7 @@ def start_exec_server(
     cfg: dict[str, Any],
     *,
     environment_id: str,
+    extra_env: dict[str, str] | None = None,
 ) -> ExecServerProcess | None:
     if (cfg.get("environment_type") or "self_hosted") != "self_hosted":
         return None
@@ -547,6 +540,10 @@ def start_exec_server(
     ]
     # BMA docs require Codex ≥ 0.154.0 for direct transport + AWS SigV4.
     child_env = os.environ.copy()
+    # STDIO MCP secrets: declared as transport.env_vars, values live here.
+    for key, value in (extra_env or {}).items():
+        if key and value is not None:
+            child_env[str(key)] = str(value)
     if version >= (0, 154, 0):
         cmd.extend(
             [
@@ -1112,12 +1109,17 @@ def _get_or_create_bound_session(
         release_bound_session(task_key)
 
     body = build_session_body(cfg, model_name=model_name, mcp_names=mcp_servers)
+    mcp_env = managed_capabilities.take_mcp_inherited_env()
     logger.info(
-        "Creating BMA session model=%s env=%s skills=%s mcp=%s task=%s",
+        "Creating BMA session model=%s env=%s skills=%s mcp=%s tools=%s task=%s",
         body["agent"]["model"],
         body["environment"]["type"],
         skill_list or [],
         mcp_servers or [],
+        [
+            t.get("server_label") or t.get("type")
+            for t in (body.get("agent") or {}).get("tools") or []
+        ],
         task_key,
     )
     session = client.create_session(body)
@@ -1132,7 +1134,9 @@ def _get_or_create_bound_session(
 
     exec_proc: ExecServerProcess | None = None
     if environment_id:
-        exec_proc = start_exec_server(cfg, environment_id=environment_id)
+        exec_proc = start_exec_server(
+            cfg, environment_id=environment_id, extra_env=mcp_env
+        )
 
     bound = BoundSession(
         session_id=session_id,
@@ -1182,6 +1186,9 @@ def run_managed_session(
     key = (task_key or "").strip() or f"_ephemeral_{time.time_ns()}"
     ephemeral = not (task_key or "").strip()
 
+    mcp_servers = managed_capabilities.augment_mcp_for_skills(
+        skill_list, mcp_servers
+    )
     bound, created = _get_or_create_bound_session(
         task_key=key,
         cfg=cfg,
