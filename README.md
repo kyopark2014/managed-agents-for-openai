@@ -139,11 +139,12 @@ python uninstaller.py --yes
 | `region` | AWS 리전 (기본 `us-east-1`) |
 | `bma_endpoint` | `https://bedrock-mantle.{region}.api.aws` |
 | `bma_role_arn` / `bma_api_role_arn` | 세션 `role_arn` + API AssumeRole |
-| `bma_environment_type` | `self_hosted` 또는 `aws_bedrock_agentcore` |
-| `bma_workspace_directory` | self-hosted workspace 절대 경로 |
+| `bma_environment_type` | `self_hosted`(기본) 또는 `aws_bedrock_agentcore` ([전환 방법](#agentcore-runtime으로-바꾸기)) |
+| `bma_workspace_directory` | workspace 절대 경로 (Runtime 모드면 컨테이너 안 경로) |
 | `bma_capability_directories` | Skills 등 capability 경로 목록 |
-| `bma_codex_path` | `codex` 바이너리 경로 |
-| `bma_runtime_arn` | AgentCore 사용 시 Runtime ARN |
+| `bma_codex_path` | self-hosted용 `codex` 바이너리 경로 |
+| `bma_runtime_arn` | AgentCore 사용 시 Runtime ARN (`aws_bedrock_agentcore` 필수) |
+| `bma_runtime_qualifier` | Runtime qualifier (기본 `DEFAULT`) |
 | `bma_mcp_servers` | STDIO MCP 서버 정의 배열 |
 | `default_model` | UI 기본 모델 표시명 (`GPT 6.1 Sol`) |
 | `local_auth_bypass` | 로컬 User ID 로그인 허용 |
@@ -217,6 +218,97 @@ Tools: bash / files / Skills / STDIO MCP
 
 - Self-hosted CDK: IAM 역할 생성 (호스트는 만들지 않음)
 - AgentCore CDK: Runtime + storage + networking 생성 (NAT 등 **상시 비용** 주의)
+
+### AgentCore Runtime으로 바꾸기
+
+기본값은 `bma_environment_type: "self_hosted"` + 로컬 `codex exec-server`입니다. **도구 실행 환경만** AgentCore Runtime으로 바꾸려면 config의 environment type·Runtime ARN을 바꿉니다. agent loop·세션·모델 호출은 계속 Bedrock Managed Agents(BMA)가 담당합니다.
+
+| 항목 | 기본 (`self_hosted`) | AgentCore Runtime |
+|------|----------------------|-------------------|
+| `bma_environment_type` | `self_hosted` | `aws_bedrock_agentcore` |
+| `bma_runtime_arn` | (미사용) | `arn:aws:bedrock-agentcore:{region}:{account}:runtime/...` |
+| exec server | 로컬 `codex exec-server` (앱이 attach) | Runtime 이미지에 포함 — BMA가 세션마다 기동 |
+| `bma_workspace_directory` | 호스트 절대 경로 | **Runtime 안** 절대 경로 (예: `/mnt/workspace`) |
+| cold start | 없음(로컬 상시 프로세스) | 첫 메시지에서 Runtime 컨테이너 기동 지연 가능 |
+| VPC / 스토리지 | 호스트 네트워크·디스크 | Runtime 네트워크·S3 등 (CDK 예제에 NAT 등 상시 비용 주의) |
+
+#### 1. AgentCore Runtime 준비
+
+1. `codex exec-server`가 들어 있는 AgentCore Runtime을 계정에 만듭니다. 이미지는 **Linux ARM64** Codex가 필요합니다.
+2. Runtime **execution role**(이미지·로그·스토리지·exec-server 등록)과 **session role**(BMA가 assume)을 구분합니다.
+3. 스택/콘솔에서 Runtime ARN을 확인합니다. (예제 스택 이름: `AcBmaStack`)
+
+문서: [AgentCore Runtime](https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-managed-agents-openai-agentcore.html) · [prerequisites](https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-managed-agents-openai-prerequisites.html)
+
+#### 2. 이 프로젝트에서 전환
+
+`application/config.json`을 수정합니다. `bma_agent._environment_payload`가 세션 `environment`에 그대로 넣습니다.
+
+```json
+{
+  "bma_environment_type": "aws_bedrock_agentcore",
+  "bma_runtime_arn": "arn:aws:bedrock-agentcore:us-east-1:ACCOUNT:runtime/YOUR-RUNTIME-ID",
+  "bma_runtime_qualifier": "DEFAULT",
+  "bma_workspace_directory": "/mnt/workspace",
+  "bma_capability_directories": ["/mnt/workspace/skills"]
+}
+```
+
+세션에 전달되는 environment 형태:
+
+```json
+{
+  "type": "aws_bedrock_agentcore",
+  "runtime_arn": "arn:aws:bedrock-agentcore:us-east-1:ACCOUNT:runtime/YOUR-RUNTIME-ID",
+  "runtime_qualifier": "DEFAULT",
+  "workspace_directory": "/mnt/workspace",
+  "capability_directories": ["/mnt/workspace/skills"]
+}
+```
+
+- workspace / capability 경로는 **호스트 경로가 아니라 Runtime 컨테이너 안 경로**여야 합니다.
+- Runtime 모드에서는 로컬 `codex exec-server` attach가 필요 없습니다. (`bma_codex_path`는 self-hosted용)
+
+#### 3. IAM 확인
+
+installer가 만든 session role(`BedrockManagedAgentsPreviewInferenceServiceRole`)에는 이미 다음이 포함되어 있습니다.
+
+- `bedrock-agentcore:InvokeAgentRuntime`
+- `bedrock-agentcore:StopRuntimeSession`
+- `bedrock-agentcore:InvokeGateway`
+
+가능하면 `Resource`를 해당 Runtime ARN / endpoint ARN으로 좁히세요. Runtime execution role은 session role과 **별개**로 유지합니다.
+
+#### 4. 동작 확인
+
+```bash
+# UI 재시작 후 새 Task에서 메시지 전송
+./run_local.sh
+```
+
+첫 턴에서 Runtime 컨테이너 기동(cold start)이 있을 수 있습니다. 로그에 self-hosted exec-server spawn이 없어야 정상입니다.
+
+#### 5. 되돌리기
+
+```json
+{
+  "bma_environment_type": "self_hosted",
+  "bma_workspace_directory": "/ABS/PATH/to/managed-agents-for-openai/application/workspace",
+  "bma_capability_directories": [
+    "/ABS/PATH/to/managed-agents-for-openai/application/workspace/skills"
+  ]
+}
+```
+
+`bma_runtime_arn`은 남겨 둬도 되고, `self_hosted`일 때는 무시됩니다. Codex ≥ 0.154.0과 `bma_codex_path`가 다시 필요합니다. 전환 후에는 **새 Task**로 확인하세요.
+
+#### 언제 Runtime을 쓰나
+
+- 세션마다 **격리된 컨테이너**·관리형 스토리지가 필요할 때
+- 사설 리소스만 닿게 **VPC 네트워크**를 걸 때
+- 로컬에 `codex exec-server`를 상시 돌리기 어려울 때
+
+로컬 개발·빠른 응답·cold start 회피가 목표면 기본 `self_hosted`를 유지하세요.
 
 ## Regional endpoints
 
