@@ -12,6 +12,10 @@ standalone **ob-note** (`https://vault.my-agentic-ai.click`) vault를 API로 읽
 스크립트가 보내는 userId의 vault만 보이며, 노트 경로는 항상 **그 계정 vault 기준 상대경로**입니다
 (예: `Meeting/Note.md` — path에 email을 넣지 마세요).
 
+**기본 계정**: `--user-id` / `USER_ID` / `ACTOR_ID`가 없으면 `kyopark2014@gmail.com`을 사용합니다.  
+`local-dev`·닉네임·gateway-cli 토큰 이메일로 vault를 선택하지 마세요. 다른 계정이 필요하면 `--user-id email`을 **서브커맨드 앞**에 둡니다  
+(예: `python read_vault.py --user-id other@example.com search "쿼리"`).
+
 ## When to Use
 
 - vault / ob-note / 내 노트 / 위키 노트 조회
@@ -41,7 +45,7 @@ standalone **ob-note** (`https://vault.my-agentic-ai.click`) vault를 API로 읽
 3. 덮어쓰기 전에 `read`로 현재 내용을 확인하세요. 부분 추가는 `append`를 우선 사용하세요.
 4. 출력은 JSON입니다. 사용자에게는 한국어로 요약하고, 본문이 길면 핵심만 인용하세요.  
    **노트 path를 말할 때는 JSON의 `url`(deep link)을 함께 전달하세요.** (아래 [Note deep links](#note-deep-links))
-5. 인증은 스크립트가 `USER_ID`/`ACTOR_ID`와 vault-agent-token으로 처리합니다. 쿠키를 수동으로 만들지 마세요.
+5. 인증은 스크립트가 `USER_ID`/`ACTOR_ID`(미설정 시 `kyopark2014@gmail.com`)와 vault-agent-token으로 처리합니다. 쿠키를 수동으로 만들지 마세요.
 6. **노트 본문 형식**: YAML frontmatter를 **넣지 마세요**. `# 제목` 한 줄로 시작하고 바로 본문을 이어서 쓰세요.
 7. **새 노트는 vault 루트에 두지 마세요.** 주제 폴더 아래(`Category/Note.md`)에만 저장합니다.
 8. **결과는 가능한 하나의 마크다운에 모으세요.** 같은 주제 산출물을 작은 `.md` 여러 개로 쪼개지 마세요. 분량이 많으면 제목 아래 **목차(TOC)** 를 넣으세요.
@@ -252,7 +256,7 @@ print(r.stdout)
 | `delete <path>` | 파일·폴더 삭제 |
 | `rebuild` | 검색/그래프 인덱스 재생성 |
 
-공통 옵션: `--user-id` (기본은 `USER_ID` / `CURRENT_USER_ID` / `ACTOR_ID`)
+공통 옵션: `--user-id` (서브커맨드 **앞**; 기본은 `USER_ID` / `CURRENT_USER_ID` / `ACTOR_ID`, 없으면 `kyopark2014@gmail.com`)
 
 API는 ob-note 사이트 루트의 `/api/...` 입니다.
 
@@ -261,7 +265,7 @@ API는 ob-note 사이트 루트의 `/api/...` 입니다.
 | 변수 | 기본 | 설명 |
 | --- | --- | --- |
 | `OB_DOCS_URL` / `VAULT_API_URL` | `https://vault.my-agentic-ai.click` | vault base URL (cde-pilot `SHARING_URL` 사용 금지) |
-| `USER_ID` / `ACTOR_ID` | (세션) | vault 소유자 — **프로덕션에서는 로그인 email** |
+| `USER_ID` / `ACTOR_ID` | `kyopark2014@gmail.com` | vault 소유자 email (`local-dev` 금지) |
 | `VAULT_AGENT_TOKEN` | Secrets Manager `{project}/vault-agent-token` 또는 `ob-note/vault-agent-token` (legacy `ob-docs/…`) | Agent HMAC |
 | `OB_DOCS_VAULT_AGENT_SECRET` | (없음) | 토큰 시크릿 이름 강제 지정 |
 
@@ -299,6 +303,7 @@ installer가 ob-note와 동일 값으로 `{project}/vault-agent-token`을 동기
 `OB_DOCS_URL`이 `https://vault.my-agentic-ai.click`인지 확인하세요.  
 cde-pilot CloudFront로 치면 실패합니다.
 
-### 빈 tree / `File not found`
+### 빈 tree / `File not found` / `file_not_found`
 
-`USER_ID`/`ACTOR_ID`가 실제 Google email인지 확인하세요. 노트는 `vault/{email}/…` 아래에만 있습니다.
+기본 계정은 `kyopark2014@gmail.com`입니다. `local-dev`나 닉네임으로 읽으면 검색 hit는 나와도 본문 404가 날 수 있습니다.  
+`USER_ID`/`ACTOR_ID`/`--user-id`가 실제 Google email인지 확인하세요. 노트는 `vault/{email}/…` 아래에만 있습니다.

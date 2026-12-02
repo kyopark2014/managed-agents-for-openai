@@ -34,6 +34,15 @@ VAULT_AGENT_VERSION = "v1"
 DEFAULT_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 VAULT_AGENT_MAX_AGE_SECONDS = 60 * 60
 DEFAULT_OB_DOCS_URL = "https://vault.my-agentic-ai.click"
+# Default vault owner when USER_ID / --user-id is omitted (matches use-vault MCP).
+DEFAULT_ACTOR_ID = (
+    (
+        os.environ.get("USE_VAULT_DEFAULT_ACTOR_ID")
+        or os.environ.get("DEFAULT_ACTOR_ID")
+        or ""
+    ).strip()
+    or "kyopark2014@gmail.com"
+)
 
 
 def _b64encode(raw: bytes) -> str:
@@ -207,7 +216,7 @@ def resolve_user_id(cli_user_id: Optional[str] = None) -> str:
         value = (candidate or "").strip()
         if value:
             return value
-    return "local-dev"
+    return DEFAULT_ACTOR_ID
 
 
 def _session_max_age() -> int:

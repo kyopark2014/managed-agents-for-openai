@@ -219,7 +219,11 @@ def _add_embed_flags(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Write ob-note vault via API")
-    parser.add_argument("--user-id", default=None, help="Override USER_ID / CURRENT_USER_ID")
+    parser.add_argument(
+        "--user-id",
+        default=None,
+        help="Override USER_ID / CURRENT_USER_ID (default: kyopark2014@gmail.com)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("write", help="PUT /api/files/write (overwrite)")
