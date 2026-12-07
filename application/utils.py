@@ -23,6 +23,8 @@ def sanitize_user_path_segment(user_id: str | None) -> str | None:
     if not user_id or not str(user_id).strip():
         return None
     raw = unicodedata.normalize("NFC", str(user_id).strip())
+    if "@" in raw:
+        raw = raw.split("@", 1)[0].strip()
     cleaned = re.sub(r"[^\w.@+-]+", "_", raw, flags=re.UNICODE)
     cleaned = cleaned.strip("._")[:128]
     return cleaned or None
