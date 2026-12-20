@@ -52,7 +52,9 @@ def local_auth_bypass_enabled(request: Request | None = None) -> bool:
         "on",
     }:
         return True
-    return bool(request and is_loopback_request(request))
+    # The request Host header is client-controlled and is never consulted: a
+    # forged ``Host: localhost`` must not enable the bypass.
+    return False
 
 
 def _llm_gateway_ready() -> bool:
