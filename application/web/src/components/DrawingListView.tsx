@@ -7,7 +7,7 @@ import {
   type DrawingRating,
   type DrawingSummary,
 } from "../api";
-import { MenuIcon } from "./SidebarIcons";
+import { MenuIcon, SidebarToggleIcon } from "./SidebarIcons";
 
 const RATING_OPTIONS: Array<{ value: DrawingRating; label: string }> = [
   { value: "pending", label: "대기" },
@@ -36,6 +36,7 @@ function normalizeRating(value: string | undefined | null): DrawingRating {
 
 interface Props {
   onMenuClick?: () => void;
+  sidebarHidden?: boolean;
   onBack: () => void;
   onOpenUploads?: () => void;
   onOpen: (drawingId: string, floorId?: string) => void;
@@ -103,6 +104,7 @@ function formatStatus(value: string | undefined): string {
 
 export function DrawingListView({
   onMenuClick,
+  sidebarHidden = false,
   onBack,
   onOpenUploads,
   onOpen,
@@ -351,8 +353,18 @@ export function DrawingListView({
   return (
     <div className="drawing-view">
       <header className="main-header">
-        <button type="button" className="menu-btn" aria-label="메뉴 열기" onClick={onMenuClick}>
-          <MenuIcon className="sidebar-icon" />
+        <button
+          type="button"
+          className="menu-btn"
+          aria-label={sidebarHidden ? "사이드바 열기" : "메뉴 열기"}
+          title={sidebarHidden ? "사이드바 열기" : "메뉴 열기"}
+          onClick={onMenuClick}
+        >
+          {sidebarHidden ? (
+            <SidebarToggleIcon className="sidebar-icon" />
+          ) : (
+            <MenuIcon className="sidebar-icon" />
+          )}
         </button>
         <span className="main-header-title">Drawing</span>
         {!loading && drawings.length > 0 ? (

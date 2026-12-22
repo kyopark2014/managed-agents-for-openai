@@ -15,7 +15,7 @@ import {
   type DrawingRating,
 } from "../api";
 import { loadLegendSelection, saveLegendSelection } from "../drawingLegendSettings";
-import { MenuIcon } from "./SidebarIcons";
+import { MenuIcon, SidebarToggleIcon } from "./SidebarIcons";
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 16;
@@ -63,6 +63,7 @@ interface Props {
   drawingId: string;
   initialFloor?: string | null;
   onMenuClick?: () => void;
+  sidebarHidden?: boolean;
   onBack: () => void;
 }
 
@@ -299,7 +300,8 @@ function ZoomInIcon() {
   );
 }
 
-export function DrawingView({ drawingId, initialFloor, onMenuClick, onBack }: Props) {
+export function DrawingView({ drawingId, initialFloor, onMenuClick,
+  sidebarHidden = false, onBack }: Props) {
   const [floor, setFloor] = useState("");
   const [floorQuery, setFloorQuery] = useState("");
   const [kind, setKind] = useState<PreviewKind>("summary");
@@ -1090,10 +1092,15 @@ export function DrawingView({ drawingId, initialFloor, onMenuClick, onBack }: Pr
         <button
           type="button"
           className="menu-btn"
-          aria-label="메뉴 열기"
+          aria-label={sidebarHidden ? "사이드바 열기" : "메뉴 열기"}
+          title={sidebarHidden ? "사이드바 열기" : "메뉴 열기"}
           onClick={onMenuClick}
         >
-          <MenuIcon className="sidebar-icon" />
+          {sidebarHidden ? (
+            <SidebarToggleIcon className="sidebar-icon" />
+          ) : (
+            <MenuIcon className="sidebar-icon" />
+          )}
         </button>
         <span className="main-header-title">
           {headerTitle}

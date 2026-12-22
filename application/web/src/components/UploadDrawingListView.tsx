@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type UploadDrawing } from "../api";
-import { MenuIcon } from "./SidebarIcons";
+import { MenuIcon, SidebarToggleIcon } from "./SidebarIcons";
 
 interface Props {
   onMenuClick?: () => void;
+  sidebarHidden?: boolean;
   onBackToDrawings: () => void;
   onBackToChat: () => void;
   onOpen: (drawingId: string) => void;
@@ -40,6 +41,7 @@ function formatStatus(value: string | undefined): string {
 
 export function UploadDrawingListView({
   onMenuClick,
+  sidebarHidden = false,
   onBackToDrawings,
   onBackToChat,
   onOpen,
@@ -122,8 +124,18 @@ export function UploadDrawingListView({
   return (
     <div className="drawing-view">
       <header className="main-header">
-        <button type="button" className="menu-btn" aria-label="메뉴 열기" onClick={onMenuClick}>
-          <MenuIcon className="sidebar-icon" />
+        <button
+          type="button"
+          className="menu-btn"
+          aria-label={sidebarHidden ? "사이드바 열기" : "메뉴 열기"}
+          title={sidebarHidden ? "사이드바 열기" : "메뉴 열기"}
+          onClick={onMenuClick}
+        >
+          {sidebarHidden ? (
+            <SidebarToggleIcon className="sidebar-icon" />
+          ) : (
+            <MenuIcon className="sidebar-icon" />
+          )}
         </button>
         <span className="main-header-title">Drawing</span>
         {!loading && files.length > 0 ? (
