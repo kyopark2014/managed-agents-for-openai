@@ -575,6 +575,18 @@ export default function App() {
   }
 
   async function handleSelectTask(id: string) {
+    if (!tasks.some((task) => task.id === id)) {
+      void api
+        .getTask(id)
+        .then((task) => {
+          setTasks((prev) =>
+            sortTasks([task, ...prev.filter((row) => row.id !== id)]),
+          );
+        })
+        .catch((err) => {
+          uiError("task:select failed", err);
+        });
+    }
     setView("chat");
     setActiveTaskId(id);
     setSidebarOpen(false);
