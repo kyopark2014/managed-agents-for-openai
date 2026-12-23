@@ -1,4 +1,4 @@
-managed-agent
+agent-gateway
 use-aws
 websearch
 tavily

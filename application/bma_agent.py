@@ -365,7 +365,7 @@ def _environment_payload(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build_mcp_tools(mcp_names: list[str] | None) -> list[dict[str, Any]]:
-    """Build BMA agent.tools: managed-agent Gateway connector + STDIO servers.
+    """Build BMA agent.tools: agent-gateway Gateway connector + STDIO servers.
 
     Prefer ``managed_capabilities.resolve_bma_mcp_tools`` (agent-skills list +
     shared Gateway ARN). Fall back to legacy single-server env-style keys.

@@ -607,7 +607,24 @@ EOF
 - Skill이 쓰는 명령·의존성은 **실행 환경에 실제로 있어야** 함
 - AgentCore 예제는 S3 Files로 skills를 `/mnt/bma/skills`에 마운트한 뒤 `/mnt/workspace/skills`로 복사
 
-### STDIO MCP
+### MCP: STDIO와 AgentCore Gateway
+
+**BMA는 STDIO MCP와 AgentCore Gateway MCP를 모두 지원합니다.**  
+형제 프로젝트 `../claude-managed-agent`(Bedrock **Claude Managed Agents**)는 **AgentCore Gateway만** 받고, 로컬 STDIO MCP를 세션에 직접 붙일 수 없습니다.
+
+| | **이 프로젝트 (BMA)** | **claude-managed-agent (CMA)** |
+|--|----------------------|-------------------------------|
+| STDIO MCP (`npx` / `python mcp_server_*.py`) | **가능** (self-hosted면 host 경로, AgentCore면 컨테이너 경로) | **불가** — 세션에 직접 등록 안 됨 |
+| AgentCore Gateway | **가능** (`type: mcp` + `connector_id` = Gateway ARN) | **가능** (`type: aws_agentcore_gateway` + `gateway_arn`) |
+| UI 목록 | `application/mcp.list` (agent-skills에서 동기화 가능) | Gateway로 올린 이름만 (`websearch`, `use-vault` 등) |
+
+이 UI에서는 선택 MCP를 `managed_capabilities.resolve_bma_mcp_tools()`로 `agent.tools`에 넣습니다.
+
+- `agent-gateway` / `websearch` / `use-vault` → 공유 Gateway ARN을 `connector_id`로 1회 부착
+- `tavily`, `web_fetch`, `notion` 등 → sibling `agent-skills` 스크립트·바이너리로 **STDIO** (`type: mcp`, `transport.type: stdio`)
+- self-hosted에서는 시크릿을 `transport.env`에 넣지 말고 `env_vars` + exec-server 프로세스 env로 주입
+
+#### STDIO MCP (문서 예제)
 
 세션 생성 전에 MCP 환경 변수를 설정합니다 (예제 `mcp/word_count.py`).
 
@@ -623,29 +640,43 @@ export BMA_STATE_FILE="$PWD/scripts/bma/.mcp-session.env"
 ./scripts/bma/0.create-session.sh
 ```
 
-여러 서버는 `BMA_MCP_SERVERS_JSON` 배열로 설정합니다.
+OpenAI/BMA Agents API 형태 (이 프로젝트가 세션에 넣는 STDIO 스키마):
 
 ```json
-[
-  {
-    "server_label": "my_server",
-    "transport": {
-      "type": "stdio",
-      "command": "/opt/tools/my-server",
-      "args": [],
-      "cwd": "/mnt/workspace",
-      "env": {},
-      "env_vars": []
-    },
-    "allowed_tools": ["lookup_record"]
+{
+  "type": "mcp",
+  "server_label": "my_server",
+  "transport": {
+    "type": "stdio",
+    "command": "/opt/tools/my-server",
+    "args": [],
+    "cwd": "/mnt/workspace",
+    "env_vars": ["MY_API_KEY"]
   }
-]
+}
 ```
+
+여러 서버는 `config.json`의 `bma_mcp_servers` 또는 UI 선택 + agent-skills 매핑으로 구성합니다.
 
 - `server_label`은 고유해야 함
 - AgentCore에서는 `command`/`args`/`cwd`를 **컨테이너 절대 경로**로
-- credentials를 세션/로그에 남을 수 있는 설정 값에 넣지 말 것
-- `allowed_tools`로 필요한 툴만 노출
+- credentials를 세션 JSON의 `transport.env`에 넣지 말 것 (self-hosted는 `env_vars` + 실행 환경)
+- `allowed_tools`를 생략하면 해당 서버의 모든 툴 허용
+
+#### AgentCore Gateway MCP (`agent-gateway`)
+
+`config.json`에 sibling에서 가져온 Gateway ARN이 있으면 UI에서 `agent-gateway` / `websearch` / `use-vault`를 켤 때 아래가 붙습니다.
+
+```json
+{
+  "type": "mcp",
+  "server_label": "agent-gateway",
+  "connector_id": "arn:aws:bedrock-agentcore:us-west-2:ACCOUNT:gateway/agent-gateway-..."
+}
+```
+
+installer가 `mcp.list`를 agent-skills에서 동기화하고, `agent-gateway` Gateway 설정을 `claude-managed-agent` / `agent-skills` config에서 import합니다.  
+CMA에서 `tavily`·`memory` 같은 STDIO MCP를 쓰려면 Gateway(또는 Runtime)로 올린 뒤 ARN을 등록해야 합니다 — 자세한 절차는 `../claude-managed-agent/README.md`의 MCP 절을 보세요.
 
 ### Memory / Preview 제한
 
@@ -665,6 +696,8 @@ export BMA_STATE_FILE="$PWD/scripts/bma/.mcp-session.env"
 | Harness | OpenAI Codex | Anthropic Claude용 |
 | API | `/openai/v1/agents/sessions`, `bedrock-mantle` | Claude Managed Agents Bedrock API |
 | Exec 연결 | `codex exec-server` | (제품별 환경/샌드박스) |
+| Skill 스크립트 | self-hosted workspace에 있으면 **bash로 실행 가능** | 기본 `anthropic-self-hosted`는 **SKILL.md 프롬프트만** (스크립트는 S3/Runtime 마운트 필요) |
+| MCP | **STDIO + AgentCore Gateway** | **AgentCore Gateway만** (로컬 STDIO 직접 부착 불가) |
 | 공통점 | Stateful session, Skills, MCP, 고객 계정에서 툴 실행, Preview | 동일 계열의 매니지드 에이전트 패턴 |
 
 로컬 UI + Claude CMA 연동 예제는 `../claude-managed-agent`를 참고하세요.

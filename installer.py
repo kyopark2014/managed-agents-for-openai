@@ -408,7 +408,7 @@ def sync_skills_from_agent_skills() -> None:
 
 
 def sync_mcp_list_from_agent_skills() -> None:
-    """Copy agent-skills mcp.list and ensure ``managed-agent`` is listed."""
+    """Copy agent-skills mcp.list and ensure ``agent-gateway`` is listed."""
     src = os.path.abspath(
         os.path.join(
             WORKING_DIR, "..", "agent-skills", "application", "mcp.list"
@@ -425,14 +425,43 @@ def sync_mcp_list_from_agent_skills() -> None:
         for line in lines
         if line.strip() and not line.strip().startswith("#")
     }
-    if "managed-agent" not in active:
-        lines = ["managed-agent", *lines]
+    if "agent-gateway" not in active:
+        lines = ["agent-gateway", *lines]
     with open(dst, "w", encoding="utf-8") as f:
         f.write("\n".join(lines).rstrip() + "\n")
 
 
+def ensure_managed_agent_favorites() -> None:
+    """Ensure favorite_tools.json selects the shared agent-gateway Gateway."""
+    fav_path = os.path.join(WORKING_DIR, "application", "favorite_tools.json")
+    fav: dict[str, Any] = {"MCP": [], "SKILL": []}
+    if os.path.isfile(fav_path):
+        try:
+            with open(fav_path, encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                fav = loaded
+        except (OSError, json.JSONDecodeError):
+            pass
+    mcp = [n for n in (fav.get("MCP") or []) if isinstance(n, str) and n.strip()]
+    for name in ("agent-gateway", "websearch", "use-vault"):
+        if name not in mcp:
+            mcp.append(name)
+    fav["MCP"] = ["agent-gateway"] + [n for n in mcp if n != "agent-gateway"]
+    if not isinstance(fav.get("SKILL"), list):
+        fav["SKILL"] = []
+    with open(fav_path, "w", encoding="utf-8") as f:
+        json.dump(fav, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    logger.info("✓ Ensured agent-gateway in favorite_tools.json")
+
+
 def import_managed_agent_gateway_config() -> dict[str, Any]:
-    """Import managed-agent Gateway ARN/URL from sibling projects into config."""
+    """Import agent-gateway Gateway ARN/URL from sibling repos into config.
+
+    Prefer ``claude-managed-agent`` (owns the Gateway), then agent-skills / ob-note.
+    Does not create or delete the shared Gateway.
+    """
     # Import here so installer can run before application package is on PYTHONPATH.
     import sys
 
@@ -444,7 +473,8 @@ def import_managed_agent_gateway_config() -> dict[str, Any]:
     updates = managed_capabilities.import_gateway_settings_from_agent_skills()
     if not updates:
         logger.warning(
-            "No managed-agent Gateway settings found in sibling configs"
+            "No agent-gateway Gateway settings found in sibling configs "
+            "(install claude-managed-agent first)"
         )
         return {}
     cfg = load_config()
@@ -455,7 +485,11 @@ def import_managed_agent_gateway_config() -> dict[str, Any]:
         or updates.get("agentcore_websearch_gateway_arn")
         or ""
     )
-    logger.info("✓ Imported managed-agent Gateway settings (arn=%s)", arn or "(none)")
+    logger.info(
+        "✓ Imported agent-gateway Gateway from sibling repo (arn=%s)",
+        arn or "(none)",
+    )
+    ensure_managed_agent_favorites()
     return updates
 
 

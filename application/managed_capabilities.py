@@ -5,7 +5,7 @@ BMA constraints (preview):
   Selected skills are also injected into the user prompt from local packages.
 - MCP:
   - AgentCore Gateway via `{type: mcp, connector_id: gateway_arn}`
-    (``managed-agent`` / websearch / use-vault share one Gateway)
+    (``agent-gateway`` / websearch / use-vault share one Gateway)
   - STDIO servers via `{server_label, transport: {type: stdio, ...}}`
     (wired to sibling ``agent-skills/application`` scripts when present)
 - Subagents / code-mode are not supported in preview.
@@ -30,19 +30,19 @@ AGENT_SKILLS_APP = os.path.abspath(
 
 DEFAULT_VAULT_ACTOR_ID = "kyopark2014@gmail.com"
 
-# UI names that attach the shared AgentCore Gateway ``managed-agent``.
-GATEWAY_UI_NAMES = frozenset({"managed-agent", "websearch", "use-vault"})
+# UI names that attach the shared AgentCore Gateway ``agent-gateway``.
+GATEWAY_UI_NAMES = frozenset({"agent-gateway", "websearch", "use-vault"})
 
 _MANAGED_AGENT_GATEWAY_KEYS = {
     "arn_key": "agentcore_managed_agent_gateway_arn",
     "id_key": "agentcore_managed_agent_gateway_id",
     "url_key": "agentcore_managed_agent_gateway_url",
     "name_key": "agentcore_managed_agent_gateway_name",
-    "default_name": "managed-agent",
+    "default_name": "agent-gateway",
 }
 
 GATEWAY_MCP_MAP: dict[str, dict[str, str]] = {
-    "managed-agent": {**_MANAGED_AGENT_GATEWAY_KEYS},
+    "agent-gateway": {**_MANAGED_AGENT_GATEWAY_KEYS},
     "websearch": {**_MANAGED_AGENT_GATEWAY_KEYS},
     "use-vault": {**_MANAGED_AGENT_GATEWAY_KEYS},
 }
@@ -359,7 +359,7 @@ def _gateway_arn_from_config(cfg: dict[str, Any]) -> str | None:
 def resolve_gateway_mcp_tool(
     selected: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    """One BMA ``type: mcp`` tool for the shared managed-agent Gateway."""
+    """One BMA ``type: mcp`` tool for the shared agent-gateway Gateway."""
     wanted = {
         n.strip()
         for n in (selected or [])
@@ -371,13 +371,13 @@ def resolve_gateway_mcp_tool(
     arn = _gateway_arn_from_config(cfg)
     if not arn:
         logger.info(
-            "Skip managed-agent Gateway MCP: ARN missing "
+            "Skip agent-gateway Gateway MCP: ARN missing "
             "(import from agent-skills / claude-managed-agent config)"
         )
         return None
     return {
         "type": "mcp",
-        "server_label": "managed-agent",
+        "server_label": "agent-gateway",
         "connector_id": arn,
     }
 
@@ -455,7 +455,7 @@ def augment_mcp_for_skills(
 
 
 def import_gateway_settings_from_agent_skills() -> dict[str, Any]:
-    """Copy AgentCore managed-agent gateway / use-vault fields from siblings."""
+    """Copy AgentCore agent-gateway gateway / use-vault fields from siblings."""
     import json
 
     updates: dict[str, Any] = {}
@@ -540,7 +540,7 @@ def import_gateway_settings_from_agent_skills() -> dict[str, Any]:
         updates.setdefault("agentcore_managed_agent_gateway_arn", arn)
         updates.setdefault("agentcore_websearch_gateway_arn", arn)
         updates.setdefault("agentcore_use_vault_gateway_arn", arn)
-        updates.setdefault("agentcore_managed_agent_gateway_name", "managed-agent")
+        updates.setdefault("agentcore_managed_agent_gateway_name", "agent-gateway")
         updates.setdefault("agentcore_managed_agent_gateway_id", gateway_id)
         updates.setdefault("agentcore_managed_agent_gateway_region", gw_region)
     if "use_vault_actor_id" not in updates:

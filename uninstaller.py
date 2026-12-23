@@ -105,6 +105,29 @@ def delete_service_role(role_arn: str | None) -> None:
             logger.error("  Failed to delete role %s: %s", name, exc)
 
 
+def clear_imported_managed_agent_gateway_keys(cfg: dict[str, Any]) -> list[str]:
+    """Drop locally imported agent-gateway Gateway keys (Gateway itself stays in CMA)."""
+    removed: list[str] = []
+    for key in list(cfg):
+        if key.startswith("agentcore_managed_agent_gateway_") or key.startswith(
+            "agentcore_websearch_gateway_"
+        ) or key.startswith("agentcore_use_vault_gateway_"):
+            cfg.pop(key, None)
+            removed.append(key)
+    for key in (
+        "agentcore_managed_agent_use_vault_target_id",
+        "agentcore_managed_agent_websearch_target_id",
+        "use_vault_mcp_runtime_arn",
+        "use_vault_mcp_url",
+        "use_vault_mcp_region",
+        "use_vault_actor_id",
+    ):
+        if key in cfg:
+            cfg.pop(key, None)
+            removed.append(key)
+    return removed
+
+
 def clear_config_ids() -> None:
     cfg = load_config()
     for key in (
@@ -118,9 +141,16 @@ def clear_config_ids() -> None:
     ):
         if key in cfg:
             cfg[key] = ""
+    removed = clear_imported_managed_agent_gateway_keys(cfg)
     cfg.pop("installed_at", None)
     save_config(cfg)
     logger.info("Cleared BMA role IDs from %s", CONFIG_PATH)
+    if removed:
+        logger.info(
+            "Cleared %s imported agent-gateway Gateway key(s) "
+            "(AWS Gateway not deleted — owned by claude-managed-agent)",
+            len(removed),
+        )
 
 
 def main() -> None:
@@ -138,10 +168,19 @@ def main() -> None:
     role_arn = (
         cfg.get("bma_role_arn") or cfg.get("claude_managed_role_arn") or ""
     ).strip()
+    gateway_id = (
+        cfg.get("agentcore_managed_agent_gateway_id")
+        or cfg.get("agentcore_websearch_gateway_id")
+        or ""
+    )
 
     logger.info("=== Bedrock Managed Agents for OpenAI uninstaller ===")
     logger.info("Account=%s Region=%s", account_id, region)
     logger.info("role_arn=%s", role_arn or "(none)")
+    logger.info(
+        "agent-gateway gateway=%s (imported; will clear local config only)",
+        gateway_id or "(none)",
+    )
 
     if not args.yes:
         answer = input("Delete IAM role and clear config IDs? [y/N] ").strip().lower()
@@ -152,6 +191,10 @@ def main() -> None:
     delete_service_role(role_arn)
     clear_config_ids()
     logger.info("Uninstall complete.")
+    logger.info(
+        "Note: shared AgentCore Gateway ``agent-gateway`` is owned by "
+        "claude-managed-agent — use that project's uninstaller to delete it."
+    )
     logger.info(
         "Note: workspace files under application/workspace are kept. Remove manually if needed."
     )

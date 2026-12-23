@@ -1,6 +1,6 @@
 {
   "MCP": [
-    "managed-agent",
+    "agent-gateway",
     "websearch",
     "use-vault"
   ],
