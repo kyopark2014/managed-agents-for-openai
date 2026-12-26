@@ -9,7 +9,6 @@ web_fetch
 image generation
 text_extraction
 filesystem
-memory
 graph memory
 slack
 notion

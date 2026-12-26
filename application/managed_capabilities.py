@@ -199,7 +199,6 @@ def build_stdio_mcp_from_agent_skills(ui_name: str) -> dict[str, Any] | None:
         "trade info": "mcp_server_trade_info.py",
         "image generation": "mcp_server_image_generation.py",
         "text_extraction": "mcp_server_text_extraction.py",
-        "memory": "mcp_server_memory.py",
         "graph memory": "mcp_server_graph_memory.py",
         "gog": "mcp_server_gog.py",
         "browser-use": "mcp_server_brower_use.py",
@@ -217,7 +216,6 @@ def build_stdio_mcp_from_agent_skills(ui_name: str) -> dict[str, Any] | None:
         env = {"PYTHONPATH": app} if name in {
             "knowledge base",
             "image generation",
-            "memory",
             "graph memory",
             "browser-use",
         } else {}
